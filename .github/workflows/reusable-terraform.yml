@@ -56,7 +56,7 @@ on:
         required: false
         default: .github/validation/zizmor.yml
       enable_infracost:
-        description: "Post Infracost cost-diff PR comments (reads infracost-api-key from the platform Key Vault)."
+        description: "Post Infracost cost-diff PR comments (reads platform-infracost-api-key from the platform Key Vault)."
         type: boolean
         required: false
         default: false
@@ -291,7 +291,7 @@ jobs:
         uses: ./pipeline-actions/actions/keyvault-secrets
         with:
           keyvault_name: ${{ env.KEYVAULT_NAME }}
-          secrets: INFRACOST_API_KEY=infracost-api-key
+          secrets: INFRACOST_API_KEY=platform-infracost-api-key
           login: "false"
 
       - name: Infracost Comment
