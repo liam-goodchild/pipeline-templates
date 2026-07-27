@@ -46,13 +46,19 @@ value, and exports them as environment variables for later steps. Multiline
 values (e.g. PEM private keys) are supported. The logged-in principal needs
 `Key Vault Secrets User` on the vault.
 
+Key Vault secret names use kebab case and follow
+`<scope>-<service>-<purpose>-<credential-type>`. The supported scopes are
+`platform` for shared infrastructure, `app` for application-owned credentials,
+and `homelab` for the homelab environment. Names end with the credential type,
+such as `api-key`, `token`, `id`, `private-key`, or `kubeconfig`.
+
 ```yaml
       - uses: skyhaven-ltd/pipeline-engineering-github-actions/actions/keyvault-secrets@<sha> # v2.0.0
         with:
           keyvault_name: kv-platform-prd-uks-02
           secrets: |
-            TF_VAR_cloudflare_api_token=cloudflare-api-token
-            TF_VAR_cloudflare_account_id=cloudflare-account-id
+            TF_VAR_cloudflare_api_token=platform-cloudflare-api-token
+            TF_VAR_cloudflare_account_id=platform-cloudflare-account-id
           login: "false"
 ```
 
@@ -77,7 +83,7 @@ belong in separate workflows if a repo wants them.
       - uses: skyhaven-ltd/pipeline-engineering-github-actions/actions/infracost-comment@<sha> # v1.0.0
         with:
           plan_json_path: infra/${{ steps.checkov.outputs.plan_json }}
-          api_key: ${{ env.INFRACOST_API_KEY }} # fetched via keyvault-secrets (infracost-api-key)
+          api_key: ${{ env.INFRACOST_API_KEY }} # fetched via keyvault-secrets (platform-infracost-api-key)
           github_token: ${{ github.token }}
           pull_request_number: ${{ github.event.pull_request.number }}
           comment_tag: infracost-dev

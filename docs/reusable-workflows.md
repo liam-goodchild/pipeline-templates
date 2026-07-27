@@ -67,8 +67,8 @@ jobs:
       # terraform_version: "1.14.8"
       # keyvault_name: ""              # defaults to kv-platform-<env>-uks-02
       tf_var_secrets: |
-        TF_VAR_cloudflare_api_token=cloudflare-api-token
-        TF_VAR_cloudflare_account_id=cloudflare-account-id
+        TF_VAR_cloudflare_api_token=platform-cloudflare-api-token
+        TF_VAR_cloudflare_account_id=platform-cloudflare-account-id
 ```
 
 There is no `secrets:` block. The workflow authenticates with the caller's
