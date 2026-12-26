@@ -1,5 +1,5 @@
 name: "Terraform Backend Init"
-description: "Runs terraform init against the Sky Haven Azure remote state backend, deriving backend names from the org convention."
+description: "Runs terraform init against the Azure remote state backend, deriving backend names from the org convention."
 
 inputs:
   environment:
@@ -25,9 +25,8 @@ inputs:
     required: false
     default: ""
   container_name:
-    description: "Override the state container name (defaults to the repository name)."
-    required: false
-    default: ${{ github.event.repository.name }}
+    description: "Name of the blob container holding the state file."
+    required: true
 
 outputs:
   resource_group_name:

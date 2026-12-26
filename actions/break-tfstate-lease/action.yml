@@ -6,9 +6,8 @@ inputs:
     description: "Name of the Azure Storage account holding the state container."
     required: true
   container_name:
-    description: "Name of the blob container holding the state file. Defaults to the calling repository name."
-    required: false
-    default: ${{ github.event.repository.name }}
+    description: "Name of the blob container holding the state file."
+    required: true
   state_key:
     description: "Blob name of the state file."
     required: false
