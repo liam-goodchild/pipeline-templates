@@ -1,0 +1,155 @@
+name: Terraform Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "GitHub environment holding the AZURE_* variables."
+        type: string
+        required: true
+      working_directory:
+        description: "Directory containing the Terraform root module."
+        type: string
+        required: true
+      state_container:
+        description: "Blob container holding the state file."
+        type: string
+        required: true
+      state_key:
+        type: string
+        required: false
+        default: terraform.tfstate
+      apply:
+        description: "Apply the plan. When false, only plan."
+        type: boolean
+        required: false
+        default: false
+      allow_destroy:
+        description: "Permit a plan that deletes or replaces resources."
+        type: boolean
+        required: false
+        default: false
+      terraform_version:
+        type: string
+        required: false
+        default: "1.15.3"
+      checkov_config:
+        type: string
+        required: false
+        default: .github/validation/checkov.yaml
+      tf_var_secrets:
+        description: "Multiline TF_VAR_name=key-vault-secret-name mapping."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Terraform ${{ inputs.apply && 'Apply' || 'Plan' }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: terraform-${{ inputs.state_container }}-${{ inputs.state_key }}
+      cancel-in-progress: false
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_USE_OIDC: "true"
+      WORKING_DIRECTORY: ${{ inputs.working_directory }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+
+      - name: Checkout Pipeline Actions
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: liam-goodchild/pipeline-templates
+          ref: ${{ github.job_workflow_sha }}
+          path: pipeline-actions
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ inputs.terraform_version }}
+          terraform_wrapper: false
+
+      - name: Azure Login
+        uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_PLATFORM_SUBSCRIPTION_ID }}
+
+      - name: Export Key Vault Secrets
+        if: ${{ inputs.tf_var_secrets != '' }}
+        uses: ./pipeline-actions/actions/keyvault-secrets
+        with:
+          keyvault_name: kv-platform-prd-uks-02
+          secrets: ${{ inputs.tf_var_secrets }}
+          login: "false"
+
+      - name: Init
+        uses: ./pipeline-actions/actions/terraform-backend-init
+        with:
+          environment: prd
+          working_directory: ${{ inputs.working_directory }}
+          state_key: ${{ inputs.state_key }}
+          platform_subscription_id: ${{ vars.AZURE_PLATFORM_SUBSCRIPTION_ID }}
+          container_name: ${{ inputs.state_container }}
+
+      - name: Require Existing State
+        run: |
+          set -euo pipefail
+          if [[ -z "$(terraform -chdir="${WORKING_DIRECTORY}" state list)" ]]; then
+            echo "::error::Terraform state is empty. Check state_container and state_key."
+            exit 1
+          fi
+
+      - name: Plan
+        run: |
+          set -euo pipefail
+          terraform -chdir="${WORKING_DIRECTORY}" plan -input=false \
+            -var-file="vars/globals.tfvars" \
+            -var-file="vars/prd.tfvars" \
+            -out=tfplan
+
+      - name: Reject Destructive Plan
+        if: ${{ !inputs.allow_destroy }}
+        run: |
+          set -euo pipefail
+          destructive="$(terraform -chdir="${WORKING_DIRECTORY}" show -json tfplan \
+            | jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | .address')"
+          if [[ -n "${destructive}" ]]; then
+            echo "::error::Plan deletes or replaces: ${destructive//$'\n'/, }"
+            exit 1
+          fi
+
+      - name: Checkov Scan
+        uses: ./pipeline-actions/actions/checkov-plan-scan
+        with:
+          working_directory: ${{ inputs.working_directory }}
+          plan_binary: tfplan
+          checkov_config: ${{ inputs.checkov_config }}
+
+      - name: Apply
+        if: ${{ inputs.apply }}
+        run: terraform -chdir="${WORKING_DIRECTORY}" apply -input=false -auto-approve tfplan
+
+      - name: Break State Lease
+        if: always()
+        uses: ./pipeline-actions/actions/break-tfstate-lease
+        with:
+          storage_account_name: stplatformprduks02
+          container_name: ${{ inputs.state_container }}
+          state_key: ${{ inputs.state_key }}
+          login: "false"

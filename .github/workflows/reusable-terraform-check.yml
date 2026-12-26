@@ -1,0 +1,70 @@
+name: Terraform Check
+
+on:
+  workflow_call:
+    inputs:
+      working_directory:
+        description: "Directory containing the Terraform root module."
+        type: string
+        required: true
+      terraform_version:
+        type: string
+        required: false
+        default: "1.15.3"
+      tflint_version:
+        type: string
+        required: false
+        default: "0.63.1"
+      tflint_config:
+        type: string
+        required: false
+        default: .github/validation/tflint.hcl
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Terraform Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working_directory }}
+      TFLINT_CONFIG: ${{ inputs.tflint_config }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ inputs.terraform_version }}
+
+      - name: Install TFLint
+        env:
+          TFLINT_VERSION: ${{ inputs.tflint_version }}
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            --output /tmp/tflint.zip \
+            "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip"
+          unzip -q /tmp/tflint.zip -d /tmp/tflint
+          sudo install -m 0755 /tmp/tflint/tflint /usr/local/bin/tflint
+
+      - name: Format Check
+        run: terraform -chdir="${WORKING_DIRECTORY}" fmt -check -recursive
+
+      - name: Init Without Backend
+        run: terraform -chdir="${WORKING_DIRECTORY}" init -backend=false -input=false
+
+      - name: Validate
+        run: terraform -chdir="${WORKING_DIRECTORY}" validate
+
+      - name: TFLint
+        run: |
+          set -euo pipefail
+          tflint --init --config "${GITHUB_WORKSPACE}/${TFLINT_CONFIG}"
+          tflint --chdir="${WORKING_DIRECTORY}" --config "${GITHUB_WORKSPACE}/${TFLINT_CONFIG}"
